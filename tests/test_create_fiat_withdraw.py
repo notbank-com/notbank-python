@@ -4,6 +4,7 @@ from uuid import UUID
 import unittest
 
 from notbank_python_sdk.constants import WithdrawPaymentMethod
+from notbank_python_sdk.error import NotbankException
 from notbank_python_sdk.requests_models import CreateFiatWithdrawRequest
 from notbank_python_sdk.notbank_client import NotbankClient
 
@@ -13,6 +14,8 @@ BR_BANK_ACCOUNT_ID = UUID("2ddc273f-c6af-40c1-a69a-dea1062dedcc")
 CL_BANK_ACCOUNT_ID = UUID("4c0aba9d-41bd-49db-91f8-7e27dad6869e")
 CO_BANK_ACCOUNT_ID = UUID("75c1839d-3c16-4466-846f-8a5df7a975c0")
 PE_BANK_ACCOUNT_ID = UUID("9100427c-95f0-43db-981e-702c7bd9605b")
+# Set an ARS bank account of the test environment before running the CVU tests.
+AR_BANK_ACCOUNT_ID = UUID("00000000-0000-0000-0000-000000000000")
 
 
 class TestCreateFiatWithdraw(unittest.TestCase):
@@ -34,12 +37,42 @@ class TestCreateFiatWithdraw(unittest.TestCase):
             **kwargs
         ))
 
-    # payment_method 1 + ARS → UUID withdrawal_id (requires confirmation)
+    # payment_method 1 + ARS + otp → withdrawal_id, created already authorized
     def test_bank_transfer_ars(self):
         result = self._withdraw(
             WithdrawPaymentMethod.BANK_TRANSFER, "ARS", Decimal("1000"),
-            cbu="0118243162020008383701", cuit="10241600527", name="Persona")
-        self.assertIsInstance(result, UUID)
+            cbu="0118243162020008383701", cuit="10241600527", name="Persona",
+            otp="123456")
+        self.assertIsInstance(result, str)
+        UUID(result)
+
+    # payment_method 1 + ARS without otp, one step withdraw disabled →
+    # required_token
+    def test_bank_transfer_ars_requires_two_factor(self):
+        with self.assertRaises(NotbankException) as context:
+            self._withdraw(
+                WithdrawPaymentMethod.BANK_TRANSFER, "ARS", Decimal("1000"),
+                cbu="0118243162020008383701", cuit="10241600527",
+                name="Persona")
+        self.assertEqual(context.exception.server_code, "required_token")
+        self.assertEqual(context.exception.http_status, 401)
+
+    # payment_method 9 (CVU) + ARS + otp → withdrawal_id
+    @unittest.skip("CVU withdrawals are not enabled on the test environment yet")
+    def test_cvu_ars(self):
+        result = self._withdraw(
+            WithdrawPaymentMethod.CVU, "ARS", Decimal("1000"),
+            bank_account_id=AR_BANK_ACCOUNT_ID, otp="123456")
+        self.assertIsInstance(result, str)
+        UUID(result)
+
+    # payment_method 11 (GENERAL_CVU) + ARS → withdrawal_id, no 2FA
+    def test_general_cvu_ars(self):
+        result = self._withdraw(
+            WithdrawPaymentMethod.GENERAL_CVU, "ARS", Decimal("1000"),
+            bank_account_id=AR_BANK_ACCOUNT_ID)
+        if result is not None:
+            UUID(result)
 
     # payment_method 1 + BRL → None
     def test_bank_transfer_brl(self):

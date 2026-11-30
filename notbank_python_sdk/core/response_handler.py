@@ -16,14 +16,21 @@ T = TypeVar('T')
 class NBResponseStatus(str, Enum):
     SUCCESS = "success"
     ERROR = "error"
+    PENDING = "pending"
 
 
 @dataclass
 class NBResponse(Generic[T]):
-    status: NBResponseStatus
+    # str, not NBResponseStatus: any status other than success is an error,
+    # including ones the sdk does not know (the server answers a missing 2FA
+    # with "pending").
+    status: str
     message: Optional[str] = None
     data: Optional[Any] = None
     total: Optional[int] = None
+    # Any, not str: a numeric code must not hide the server error behind a
+    # parsing error.
+    code: Optional[Any] = None
 
 
 class ResponseHandler:
@@ -44,10 +51,14 @@ class ResponseHandler:
                 NBResponse,
                 response_data,
                 config=Config(cast=[Enum]))
-            if nb_response.status is NBResponseStatus.ERROR:
+            if nb_response.status != NBResponseStatus.SUCCESS.value:
                 error_message = nb_response.message if nb_response.message else ""
+                server_code = None if nb_response.code is None else str(nb_response.code)
                 raise NotbankException(
-                    ErrorCode.SERVER_ERROR, f"(http code={response.status_code}) {error_message}")
+                    ErrorCode.SERVER_ERROR,
+                    f"(http code={response.status_code}) {error_message}",
+                    server_code,
+                    response.status_code)
             data = response_data
             if endpoint_category == EndpointCategory.NB:
                 data = nb_response.data

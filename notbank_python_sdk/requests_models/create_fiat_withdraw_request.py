@@ -18,3 +18,4 @@ class CreateFiatWithdrawRequest:
     cuit: Optional[str] = None
     name: Optional[str] = None
     user_id: Optional[UUID] = None
+    otp: Optional[str] = None

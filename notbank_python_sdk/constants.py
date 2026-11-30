@@ -129,6 +129,8 @@ class WithdrawPaymentMethod(IntEnum):
     ASSISTED_BANK_TRANSFER = 5
     CREDIT_OR_DEBIT_CARD = 6
     CASH_OR_CARD = 7
+    CVU = 9
+    GENERAL_CVU = 11
 
 
 class QuoteMode(str, Enum):
