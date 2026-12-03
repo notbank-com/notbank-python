@@ -68,7 +68,7 @@ test_requirements = [
 
 setuptools.setup(
     name="notbank",
-    version="3.3.0",
+    version="3.4.0a1",
     packages=[
         "notbank_python_sdk",
         "notbank_python_sdk.core",

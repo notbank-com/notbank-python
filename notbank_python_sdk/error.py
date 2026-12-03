@@ -31,8 +31,10 @@ def _get_message(standard_error_response: StandardErrorResponse) -> str:
 
 
 class NotbankException(Exception):
-    def __init__(self, code: ErrorCode, message: str):
+    def __init__(self, code: ErrorCode, message: str, server_code: Optional[str] = None, http_status: Optional[int] = None):
         self.code = code
+        self.server_code = server_code
+        self.http_status = http_status
         super().__init__(message)
 
     @staticmethod

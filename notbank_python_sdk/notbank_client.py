@@ -1586,8 +1586,29 @@ class NotbankClient:
         """
         https://apidoc.notbank.exchange/#createfiatwithdraw
 
-        Returns None when withdrawal is acknowledged without confirmation step (non-ARS bank transfer, virtual wallet).
-        Returns UUID withdrawal_id when confirmation is required (ARS bank transfer).
+        Returns None when the withdrawal is acknowledged without an id (non-ARS methods).
+        Returns the withdrawal_id (str) for ARS withdrawals (BANK_TRANSFER, CVU, GENERAL_CVU).
+        CVU works only when it is enabled on the server; otherwise it raises a NotbankException.
+
+        ARS withdrawals with BANK_TRANSFER or CVU are verified on creation: send the
+        2FA code in `otp`, as a string. With one step withdraw enabled
+        (update_one_step_withdraw) and an amount under its limit, no otp is needed.
+        They no longer need confirm_fiat_withdraw. GENERAL_CVU needs bank_account_id
+        and no otp. On user_id requests, the 2FA of that user is checked, or the
+        one of its parent user when that user has none.
+
+        Errors raise a NotbankException; check its server_code, not the http
+        status alone:
+        - server_code "required_token" with http_status 401: the otp is missing.
+        - server_code "required_token" with http_status 400: the user has no
+          (non legacy) 2FA enabled, so sending an otp does not help.
+        - server_code "invalid_token": the otp is wrong or was already used.
+        - server_code "invalid_request": among others, the amount exceeds the
+          daily limit of one step withdraw, with or without otp.
+
+        An accepted otp can not be used again, even when the withdrawal fails
+        afterwards: retry with the next code. Each call creates a new withdrawal,
+        so do not retry a call that may have succeeded.
         """
         def parse_fn(data: Any) -> Optional[WithdrawalIdResponse]:
             if data is None:
@@ -1605,13 +1626,29 @@ class NotbankClient:
     def confirm_fiat_withdraw(self, request: ConfirmFiatWithdrawRequest) -> None:
         """
         https://apidoc.notbank.exchange/#confirmfiatwithdraw
+
+        Deprecated: only for ARS BANK_TRANSFER withdrawals created before 2FA
+        verification on creation, which are still waiting for the email code. New
+        withdrawals are created already authorized.
+
+        A wrong attempt_code raises a NotbankException with server_code "invalid"
+        and the remaining attempts in its message.
         """
+        def parse_fn(data: Any) -> None:
+            if isinstance(data, dict) and data.get("status_code") == "invalid":
+                raise NotbankException(
+                    ErrorCode.OPERATION_FAILED,
+                    "invalid attempt code. remaining attempts: " +
+                    str(data.get("remaining_attempts")),
+                    "invalid")
+            return None
+
         return self._client_connection.request(
             endpoint=Endpoints.FIAT_WITHDRAW+"/"+str(request.withdrawal_id),
             endpoint_category=EndpointCategory.NB,
             request_data=to_nb_dict(
                 ConfirmFiatWithdrawRequestInternal(attempt_code=request.attempt_code, user_id=request.user_id)),
-            parse_response_fn=lambda x: None,
+            parse_response_fn=parse_fn,
             request_type=RequestType.POST
         )
 
